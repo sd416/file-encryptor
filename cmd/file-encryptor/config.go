@@ -6,11 +6,12 @@ import (
 	"strconv"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // Config holds all configuration options for the file encryptor
 type Config struct {
+	Force bool `yaml:"-"` // CLI only. A config file cannot authorize overwrites.
 	// Core settings
 	MaxWorkers     int           `yaml:"max_workers" env:"FILE_ENCRYPTOR_MAX_WORKERS"`
 	ChunkSize      int           `yaml:"chunk_size" env:"FILE_ENCRYPTOR_CHUNK_SIZE"`

@@ -47,7 +47,11 @@ func loadPublicKey(filename string) (*rsa.PublicKey, error) {
 	// Try parsing as OpenSSH public key
 	pubKey, _, _, _, err := ssh.ParseAuthorizedKey(keyData)
 	if err == nil {
-		cryptoPublicKey := pubKey.(ssh.CryptoPublicKey).CryptoPublicKey()
+		parsed, ok := pubKey.(ssh.CryptoPublicKey)
+		if !ok {
+			return nil, fmt.Errorf("unsupported SSH public key")
+		}
+		cryptoPublicKey := parsed.CryptoPublicKey()
 		rsaKey, ok := cryptoPublicKey.(*rsa.PublicKey)
 		if !ok {
 			return nil, fmt.Errorf("key is not an RSA public key")
@@ -154,7 +158,7 @@ func savePrivateKeyOpenSSH(privateKey *rsa.PrivateKey, filename string, logger *
 	}
 
 	// Write the private key with restricted permissions
-	err := os.WriteFile(filename, pemBytes, 0600)
+	err := writeNewKey(filename, pemBytes, 0600)
 	if err != nil {
 		return fmt.Errorf("failed to write private key file: %w", err)
 	}
@@ -171,14 +175,30 @@ func savePublicKeyOpenSSH(publicKey *rsa.PublicKey, filename string, logger *log
 	}
 
 	pubKeyBytes := ssh.MarshalAuthorizedKey(sshPublicKey)
-	if err != nil {
-		return fmt.Errorf("failed to marshal public key to OpenSSH format: %w", err)
-	}
 
-	err = os.WriteFile(filename, pubKeyBytes, 0644)
+	err = writeNewKey(filename, pubKeyBytes, 0644)
 	if err != nil {
 		return fmt.Errorf("failed to write public key file: %w", err)
 	}
 	logger.LogDebugf("Public key in OpenSSH format saved to: %s", filename)
 	return nil
+}
+
+// Never replace a previous key, even when timestamps collide.
+func writeNewKey(name string, data []byte, mode os.FileMode) error {
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(name)
+	}
+	return err
 }

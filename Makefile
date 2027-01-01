@@ -3,7 +3,7 @@
 # Build variables
 BINARY_NAME=file-encryptor
 BUILD_DIR=bin
-VERSION?=dev
+VERSION?=4.2
 GIT_COMMIT?=$(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 BUILD_TIME?=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
 LDFLAGS=-ldflags "-X main.Version=$(VERSION) -X main.GitCommit=$(GIT_COMMIT) -X main.BuildTime=$(BUILD_TIME)"
@@ -28,13 +28,13 @@ build-web:
 # Run tests
 test:
 	@echo "Running tests..."
-	sudo go test -v -race ./...
+	go test -v -race ./...
 
 # Run tests with coverage
 coverage:
 	@echo "Running tests with coverage..."
-	sudo go test -v -race -coverprofile=coverage.out ./...
-	sudo go tool cover -html=coverage.out -o coverage.html
+	go test -v -race -coverprofile=coverage.out ./...
+	go tool cover -html=coverage.out -o coverage.html
 	@echo "Coverage report generated: coverage.html"
 
 # Lint the code
@@ -43,9 +43,9 @@ lint:
 	@if command -v golangci-lint >/dev/null 2>&1; then \
 		golangci-lint run ./...; \
 	else \
-		echo "golangci-lint not found. Install it with: go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest"; \
-		sudo go vet ./...; \
-		sudo go fmt ./...; \
+		echo "golangci-lint not found. Install it with: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest"; \
+		go vet ./...; \
+		gofmt -l cmd pkg; \
 	fi
 
 # Security scan
@@ -60,8 +60,9 @@ security:
 # Clean build artifacts
 clean:
 	@echo "Cleaning..."
-	rm -rf $(BUILD_DIR)/ dist/ coverage.out coverage.html
-	rm -f *.enc *_test_* test_* key_*
+	rm -f bin/file-encryptor bin/file-encryptor-web bin/file-encryptor-linux-amd64 \
+        bin/file-encryptor-darwin-amd64 bin/file-encryptor-darwin-arm64 bin/file-encryptor-linux-arm64 \
+        bin/file-encryptor-windows-amd64.exe coverage.out coverage.html
 
 # Install the binary
 install: build
@@ -82,30 +83,32 @@ test-suite:
 # Development setup
 dev-setup:
 	@echo "Setting up development environment..."
-	sudo go mod tidy
+	go mod tidy
 	@if ! command -v golangci-lint >/dev/null 2>&1; then \
 		echo "Installing golangci-lint..."; \
-		sudo go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest; \
+		go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest; \
 	fi
 	@if ! command -v gosec >/dev/null 2>&1; then \
 		echo "Installing gosec..."; \
-		sudo go install github.com/securecodewarrior/gosec/v2/cmd/gosec@latest; \
+		go install github.com/securecodewarrior/gosec/v2/cmd/gosec@latest; \
 	fi
 
 # Release build (optimized)
 release:
 	@echo "Building release version..."
 	@mkdir -p $(BUILD_DIR)
-	CGO_ENABLED=0 go build -a -installsuffix cgo $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME) cmd/file-encryptor/*.go
+	CGO_ENABLED=0 go build -a -installsuffix cgo $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/file-encryptor
 	@echo "Release build complete: $(BUILD_DIR)/$(BINARY_NAME)"
 
 # Cross-platform builds
 build-all:
 	@echo "Building for multiple platforms..."
 	@mkdir -p $(BUILD_DIR)
-	GOOS=linux GOARCH=amd64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-linux-amd64 cmd/file-encryptor/*.go
-	GOOS=darwin GOARCH=amd64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-amd64 cmd/file-encryptor/*.go
-	GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-windows-amd64.exe cmd/file-encryptor/*.go
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-linux-amd64 ./cmd/file-encryptor
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-linux-arm64 ./cmd/file-encryptor
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-amd64 ./cmd/file-encryptor
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-arm64 ./cmd/file-encryptor
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-windows-amd64.exe ./cmd/file-encryptor
 	@echo "Cross-platform builds complete!"
 
 # Show help

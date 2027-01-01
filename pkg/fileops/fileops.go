@@ -1,262 +1,197 @@
 package fileops
 
 import (
-	"bufio"
-	"crypto/aes"
-	"crypto/cipher"
+	"context"
 	"crypto/rand"
 	"encoding/binary"
-	"file-encryptor/pkg/crypto"
-	"file-encryptor/pkg/logging"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
-	"time"
+
+	"file-encryptor/pkg/crypto"
+	"file-encryptor/pkg/logging"
+
+	"github.com/tink-crypto/tink-go/v2/streamingaead/subtle"
 )
 
+// The version fixes the key wrapping parameters and ciphertext segment size.
+// The complete header is authenticated as associated data. Filenames stay local.
 const (
-	chunkSize = 64 * 1024 // 64KB chunks
-	hashSize  = 64        // SHA-256 hash in hex format is 64 bytes
+	magic         = "FENC\x01"
+	segmentSize   = 1 << 20
+	maxWrappedKey = 16 << 10
 )
 
-func EncryptFile(inputFile, outputFile string, encryptor crypto.Encryptor, logger *logging.Logger) error {
-	logger.LogInfo(fmt.Sprintf("Starting encryption of file: %s", inputFile))
-	startTime := time.Now()
+type Options struct {
+	Force bool
+}
 
-	// Calculate original file hash
-	originalHash, err := crypto.CalculateFileHash(inputFile)
-	if err != nil {
-		return fmt.Errorf("error calculating file hash: %v", err)
-	}
-	logger.LogDebug(fmt.Sprintf("Original file hash: %s", originalHash))
+func EncryptFile(input, output string, enc crypto.Encryptor, logger *logging.Logger) error {
+	return Options{}.Encrypt(context.Background(), input, output, enc)
+}
 
-	inFile, err := os.Open(inputFile)
-	if err != nil {
-		return fmt.Errorf("error opening input file: %v", err)
-	}
-	defer inFile.Close()
+func DecryptFile(input, output string, dec crypto.Decryptor, logger *logging.Logger) error {
+	return Options{}.Decrypt(context.Background(), input, output, dec)
+}
 
-	outFile, err := os.Create(outputFile)
-	if err != nil {
-		return fmt.Errorf("error creating output file: %v", err)
-	}
-	defer outFile.Close()
+func (o Options) Encrypt(ctx context.Context, input, output string, enc crypto.Encryptor) error {
+	return o.transform(ctx, input, output, func(in io.Reader, out io.Writer) error {
+		key := make([]byte, 32)
+		rand.Read(key)
+		defer clear(key)
+		wrapped, err := enc.EncryptKey(key)
+		if err != nil {
+			return fmt.Errorf("wrap file key: %w", err)
+		}
+		if len(wrapped) == 0 || len(wrapped) > maxWrappedKey {
+			return errors.New("invalid wrapped key size")
+		}
+		header := fileHeader(wrapped)
+		if _, err := out.Write(header); err != nil {
+			return err
+		}
+		stream, err := subtle.NewAESGCMHKDF(key, "SHA256", 32, segmentSize, 0)
+		if err != nil {
+			return err
+		}
+		w, err := stream.NewEncryptingWriter(out, header)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(w, in); err != nil {
+			return err
+		}
+		return w.Close()
+	})
+}
 
-	bufWriter := bufio.NewWriterSize(outFile, chunkSize)
-	defer bufWriter.Flush()
-
-	// Write file hash
-	if err := writeHash(bufWriter, originalHash); err != nil {
-		return fmt.Errorf("error writing file hash: %v", err)
-	}
-
-	// Write file extension
-	extension := filepath.Ext(inputFile)
-	if err := writeExtension(bufWriter, extension); err != nil {
-		return fmt.Errorf("error writing file extension: %v", err)
-	}
-
-	// Generate AES key
-	aesKey := make([]byte, 32) // AES-256
-	if _, err := io.ReadFull(rand.Reader, aesKey); err != nil {
-		return fmt.Errorf("error generating AES key: %v", err)
-	}
-
-	// Encrypt AES key
-	encryptedAESKey, err := encryptor.EncryptKey(aesKey)
-	if err != nil {
-		return fmt.Errorf("error encrypting AES key: %v", err)
-	}
-
-	// Write encrypted AES key length and key
-	if err := writeLengthAndData(bufWriter, encryptedAESKey); err != nil {
+func (o Options) Decrypt(ctx context.Context, input, output string, dec crypto.Decryptor) error {
+	return o.transform(ctx, input, output, func(in io.Reader, out io.Writer) error {
+		var prefix [4]byte
+		if _, err := io.ReadFull(in, prefix[:]); err != nil {
+			return err
+		}
+		if binary.BigEndian.Uint32(prefix[:]) == legacyHashSize {
+			return decryptLegacy(in, out, dec)
+		}
+		if string(prefix[:]) != magic[:4] {
+			return errors.New("unrecognized file format")
+		}
+		var version [1]byte
+		if _, err := io.ReadFull(in, version[:]); err != nil {
+			return err
+		}
+		if version[0] != magic[4] {
+			return errors.New("unsupported file format version")
+		}
+		wrapped, err := readField(in, maxWrappedKey)
+		if err != nil {
+			return err
+		}
+		header := fileHeader(wrapped)
+		key, err := dec.DecryptKey(wrapped)
+		if err != nil {
+			return fmt.Errorf("unwrap file key: %w", err)
+		}
+		defer clear(key)
+		if len(key) != 32 {
+			return errors.New("invalid file key size")
+		}
+		stream, err := subtle.NewAESGCMHKDF(key, "SHA256", 32, segmentSize, 0)
+		if err != nil {
+			return err
+		}
+		reader, err := stream.NewDecryptingReader(in, header)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, reader)
 		return err
-	}
-
-	// Initialize AES encryption
-	block, err := aes.NewCipher(aesKey)
-	if err != nil {
-		return fmt.Errorf("error creating AES cipher: %v", err)
-	}
-
-	// Generate and write IV
-	iv := make([]byte, aes.BlockSize)
-	if _, err := io.ReadFull(rand.Reader, iv); err != nil {
-		return fmt.Errorf("error generating IV: %v", err)
-	}
-	if _, err := bufWriter.Write(iv); err != nil {
-		return fmt.Errorf("error writing IV: %v", err)
-	}
-
-	// Create the AES CTR stream
-	stream := cipher.NewCTR(block, iv)
-
-	// Encrypt file content
-	if err := processFileContent(bufio.NewReader(inFile), bufWriter, stream); err != nil {
-		return fmt.Errorf("error processing file content: %v", err)
-	}
-
-	logger.LogInfof("Encryption completed in %v", time.Since(startTime))
-	return nil
+	})
 }
 
-func DecryptFile(inputFile, outputFile string, decryptor crypto.Decryptor, logger *logging.Logger) error {
-	logger.LogInfo(fmt.Sprintf("Starting decryption of file: %s", inputFile))
-	startTime := time.Now()
-
-	inFile, err := os.Open(inputFile)
-	if err != nil {
-		return fmt.Errorf("error opening input file: %v", err)
-	}
-	defer inFile.Close()
-
-	bufReader := bufio.NewReaderSize(inFile, chunkSize)
-
-	// Read original file hash
-	originalHash, err := readHash(bufReader)
-	if err != nil {
-		return fmt.Errorf("error reading file hash: %v", err)
-	}
-	logger.LogDebug(fmt.Sprintf("Expected file hash: %s", originalHash))
-
-	// Read and restore file extension
-	extension, err := readExtension(bufReader)
-	if err != nil {
-		return fmt.Errorf("error reading file extension: %v", err)
-	}
-
-	// Construct output filename with original extension
-	outputFile = strings.TrimSuffix(outputFile, filepath.Ext(outputFile)) // Remove existing extension
-	outputFile += extension
-
-	outFile, err := os.Create(outputFile)
-	if err != nil {
-		return fmt.Errorf("error creating output file: %v", err)
-	}
-	defer outFile.Close()
-
-	// Read encrypted AES key
-	encryptedAESKey, err := readLengthAndData(bufReader)
-	if err != nil {
-		return fmt.Errorf("error reading encrypted AES key: %v", err)
-	}
-
-	// Decrypt AES key
-	aesKey, err := decryptor.DecryptKey(encryptedAESKey)
-	if err != nil {
-		return fmt.Errorf("error decrypting AES key: %v", err)
-	}
-
-	// Initialize AES decryption
-	block, err := aes.NewCipher(aesKey)
-	if err != nil {
-		return fmt.Errorf("error creating AES cipher: %v", err)
-	}
-
-	// Read IV
-	iv := make([]byte, aes.BlockSize)
-	if _, err := io.ReadFull(bufReader, iv); err != nil {
-		return fmt.Errorf("error reading IV: %v", err)
-	}
-
-	// Create the AES CTR stream
-	stream := cipher.NewCTR(block, iv)
-
-	// Decrypt file content
-	bufWriter := bufio.NewWriter(outFile)
-	if err := processFileContent(bufReader, bufWriter, stream); err != nil {
-		return fmt.Errorf("error processing file content: %v", err)
-	}
-
-	// Ensure all data is written before validation
-	if err := bufWriter.Flush(); err != nil {
-		return fmt.Errorf("error flushing output buffer: %v", err)
-	}
-
-	// Validate the decrypted file's hash
-	valid, err := crypto.ValidateFileHash(outputFile, originalHash)
-	if err != nil {
-		return fmt.Errorf("error validating file hash: %v", err)
-	}
-	if !valid {
-		// If hash validation fails, delete the output file and return error
-		os.Remove(outputFile)
-		return fmt.Errorf("file integrity check failed: hash mismatch")
-	}
-
-	logger.LogInfo("File integrity verified successfully")
-	logger.LogInfof("Decryption completed in %v", time.Since(startTime))
-	return nil
+func fileHeader(wrapped []byte) []byte {
+	header := binary.BigEndian.AppendUint32([]byte(magic), uint32(len(wrapped)))
+	return append(header, wrapped...)
 }
 
-func writeExtension(w *bufio.Writer, ext string) error {
-	if err := binary.Write(w, binary.BigEndian, int32(len(ext))); err != nil {
-		return err
-	}
-	_, err := w.WriteString(ext)
-	return err
-}
-
-func readExtension(r *bufio.Reader) (string, error) {
-	var length int32
-	if err := binary.Read(r, binary.BigEndian, &length); err != nil {
-		return "", err
-	}
-	ext := make([]byte, length)
-	_, err := io.ReadFull(r, ext)
-	return string(ext), err
-}
-
-func writeLengthAndData(w *bufio.Writer, data []byte) error {
-	if err := binary.Write(w, binary.BigEndian, int32(len(data))); err != nil {
-		return err
-	}
-	_, err := w.Write(data)
-	return err
-}
-
-func readLengthAndData(r *bufio.Reader) ([]byte, error) {
-	var length int32
+func readField(r io.Reader, limit uint32) ([]byte, error) {
+	var length uint32
 	if err := binary.Read(r, binary.BigEndian, &length); err != nil {
 		return nil, err
+	}
+	if length > limit {
+		return nil, errors.New("invalid file header length")
 	}
 	data := make([]byte, length)
 	_, err := io.ReadFull(r, data)
 	return data, err
 }
 
-func writeHash(w *bufio.Writer, hash string) error {
-	return writeLengthAndData(w, []byte(hash))
+type contextReader struct {
+	ctx context.Context
+	r   io.Reader
 }
 
-func readHash(r *bufio.Reader) (string, error) {
-	hashBytes, err := readLengthAndData(r)
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
+// Publish only fully written, verified files. A hard link makes no-overwrite
+// atomic even when another worker creates the destination during processing.
+func (o Options) transform(ctx context.Context, input, output string, process func(io.Reader, io.Writer) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	in, err := os.Open(input)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return string(hashBytes), nil
-}
-
-func processFileContent(r *bufio.Reader, w *bufio.Writer, stream cipher.Stream) error {
-	buf := make([]byte, chunkSize)
-	outBuf := make([]byte, chunkSize)
-
-	for {
-		n, err := r.Read(buf)
-		if n > 0 {
-			stream.XORKeyStream(outBuf[:n], buf[:n])
-			if _, err := w.Write(outBuf[:n]); err != nil {
-				return fmt.Errorf("write error: %v", err)
-			}
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("read error: %v", err)
-		}
+	defer in.Close()
+	source, err := in.Stat()
+	if err != nil {
+		return err
 	}
-	return w.Flush()
+	if !source.Mode().IsRegular() {
+		return errors.New("input must be a regular file")
+	}
+	if existing, err := os.Lstat(output); err == nil {
+		if !existing.Mode().IsRegular() || os.SameFile(source, existing) {
+			return fmt.Errorf("refusing unsafe destination %q", output)
+		}
+		if !o.Force {
+			return fmt.Errorf("%q already exists (use --force to replace): %w", output, os.ErrExist)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(output), ".file-encryptor-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	defer tmp.Close()
+	if err := process(contextReader{ctx, in}, tmp); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if o.Force {
+		return os.Rename(name, output)
+	}
+	return os.Link(name, output)
 }

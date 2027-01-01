@@ -6,70 +6,20 @@ on:
   pull_request:
     branches: ["main"]
 
+permissions:
+  contents: read
+
 jobs:
   test:
-    runs-on: ubuntu-latest
     strategy:
       matrix:
-        go-version: ["1.25", "1.26", "1.27"]
         os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5.0.0
-
-      - name: Set up Go
-        uses: actions/setup-go@v6.0.0
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
         with:
-          go-version: ${{ matrix.go-version }}
-
-      - name: Cache Go modules
-        uses: actions/cache@v4.2.4
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-
-
-      - name: Download dependencies
-        run: go mod download
-
-      - name: Build CLI version
-        run: |
-          go build -ldflags "-X main.Version=ci -X main.GitCommit=${GITHUB_SHA::8} -X main.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o file-encryptor cmd/file-encryptor/main.go cmd/file-encryptor/cli.go cmd/file-encryptor/config.go cmd/file-encryptor/handlers.go cmd/file-encryptor/web_stub.go
-          chmod +x file-encryptor
-
-      - name: Build Web UI version
-        run: |
-          go build -tags web -ldflags "-X main.Version=ci -X main.GitCommit=${GITHUB_SHA::8} -X main.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o file-encryptor-web cmd/file-encryptor/main.go cmd/file-encryptor/cli.go cmd/file-encryptor/config.go cmd/file-encryptor/handlers.go cmd/file-encryptor/web.go
-          chmod +x file-encryptor-web
-
-      - name: Run unit tests
-        run: go test -v ./...
-
-      - name: Test basic functionality
-        run: |
-          # Test version commands
-          ./file-encryptor --version
-          ./file-encryptor-web --version
-          
-          # Test key generation
-          ./file-encryptor --generate-keys --key-name test_key
-          
-          # Test basic encryption/decryption
-          echo "test content" > test.txt
-          ./file-encryptor -e -f test.txt -p "password123"
-          rm test.txt
-          ./file-encryptor -d -f test.txt.enc -p "password123"
-          
-          # Verify content
-          if [ "$(cat test.txt)" != "test content" ]; then
-            echo "Content verification failed"
-            exit 1
-          fi
-          
-          echo "All tests passed!"
-
-      - name: Cleanup
-        run: |
-          rm -f test.txt test.txt.enc test_key_*
+          go-version-file: go.mod
+      - run: go mod download && go mod verify
+      - run: go vet ./... && go vet -tags web ./...
+      - run: ./run_tests.sh

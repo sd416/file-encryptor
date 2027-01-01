@@ -208,6 +208,7 @@ func TestGetOptimalWorkerCount(t *testing.T) {
 }
 
 func TestConfigSaveAndLoad(t *testing.T) {
+	t.Chdir(t.TempDir())
 	// Create a temporary config file
 	tmpFile := "test_config.yaml"
 	defer os.Remove(tmpFile)

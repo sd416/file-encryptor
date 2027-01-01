@@ -12,12 +12,12 @@ import (
 
 // Version information (set by build process)
 var (
-	Version   = "dev"
+	Version   = AppVersion
 	GitCommit = "unknown"
 	BuildTime = "unknown"
 )
 
-const AppVersion = "1.0.0" // Fallback version
+const AppVersion = "4.2"
 
 func main() {
 	// Parse CLI arguments
@@ -84,24 +84,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Create context with cancellation support
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	// Set up signal handling for graceful shutdown
-	signalChan := make(chan os.Signal, 1)
-	signal.Notify(signalChan, os.Interrupt, syscall.SIGTERM)
-
-	// Handle cancellation in a separate goroutine
-	go func() {
-		select {
-		case sig := <-signalChan:
-			logger.LogInfo(fmt.Sprintf("Received signal %v, shutting down gracefully...", sig))
-			cancel()
-		case <-ctx.Done():
-			return
+	if args.Key == "" && !args.GenerateKeys {
+		args.Password, err = readPassword(os.Stdin, args.PasswordStdin, args.Encrypt)
+		if err != nil {
+			logger.LogError(err.Error())
+			os.Exit(1)
 		}
-	}()
+	}
+	config.Force = args.Force
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
 
 	// Set timeout if specified
 	if config.DefaultTimeout > 0 {
@@ -175,7 +167,7 @@ func executeOperation(ctx context.Context, args *CLIArgs, config *Config, logger
 		if args.Decrypt && containsSecurityError(err) {
 			fmt.Println("\n⚠️  Security Warning: File integrity check failed!")
 			fmt.Println("    The file may have been tampered with or corrupted.")
-			fmt.Println("    The decrypted file has been deleted for security reasons.")
+			fmt.Println("    The failed output was not published.")
 		}
 		return fmt.Errorf("%s failed: %w", operation, err)
 	}

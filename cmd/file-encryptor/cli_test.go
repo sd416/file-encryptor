@@ -38,6 +38,7 @@ func TestStringSliceFlag(t *testing.T) {
 }
 
 func TestValidateArgs(t *testing.T) {
+	t.Chdir(t.TempDir())
 	config := DefaultConfig()
 
 	// Create temporary test files for validation tests
@@ -126,13 +127,12 @@ func TestValidateArgs(t *testing.T) {
 			errorMsg:    "at least one file",
 		},
 		{
-			name: "No authentication method",
+			name: "Use interactive password prompt",
 			args: &CLIArgs{
 				Encrypt: true,
 				Files:   []string{"testfile.txt"},
 			},
-			expectError: true,
-			errorMsg:    "either --key",
+			expectError: false,
 		},
 		{
 			name: "Both key and password",
@@ -189,6 +189,7 @@ func TestValidateArgs(t *testing.T) {
 }
 
 func TestValidateSingleFile(t *testing.T) {
+	t.Chdir(t.TempDir())
 	// Create a temporary test file
 	tmpFile := "test_file.txt"
 	file, err := os.Create(tmpFile)
@@ -308,6 +309,7 @@ func TestGetConfigPath(t *testing.T) {
 }
 
 func TestValidateKeyFile(t *testing.T) {
+	t.Chdir(t.TempDir())
 	// Create a temporary key file
 	tmpKeyFile := "test_key.pem"
 	keyFile, err := os.Create(tmpKeyFile)
@@ -386,6 +388,7 @@ func TestCLIArgsDefaults(t *testing.T) {
 }
 
 func TestValidateFiles(t *testing.T) {
+	t.Chdir(t.TempDir())
 	// Create test files
 	tmpFile1 := "test1.txt"
 	tmpFile2 := "test2.txt"

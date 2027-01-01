@@ -76,6 +76,7 @@ func TestOperationMetrics(t *testing.T) {
 }
 
 func TestHandleGenerateKeys(t *testing.T) {
+	t.Chdir(t.TempDir())
 	// Create a test context
 	ctx := context.Background()
 
@@ -96,10 +97,6 @@ func TestHandleGenerateKeys(t *testing.T) {
 	if err != nil {
 		t.Errorf("Expected no error, got: %v", err)
 	}
-
-	// Clean up generated keys (they will have timestamps)
-	// We can't predict exact filenames due to timestamps, so we'll skip cleanup
-	// In a real test environment, you might want to mock the timestamp or use a test directory
 }
 
 func TestHandleGenerateKeysWithCancellation(t *testing.T) {
@@ -242,6 +239,7 @@ func TestInitializeCrypto(t *testing.T) {
 }
 
 func TestProcessFileResult(t *testing.T) {
+	t.Chdir(t.TempDir())
 	// Create a temporary test file
 	tmpFile := "test_process_file.txt"
 	file, err := os.Create(tmpFile)

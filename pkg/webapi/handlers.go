@@ -302,7 +302,7 @@ func (h *APIHandlers) HandleGetStatus(c *gin.Context) {
 
 	c.JSON(http.StatusOK, StatusResponse{
 		Status:     "healthy",
-		Version:    "1.0.0", // TODO: Get from build info
+		Version:    "4.2", // TODO: Get from build info
 		Uptime:     time.Since(h.startTime).String(),
 		ActiveOps:  activeOps,
 		TotalOps:   totalOps,

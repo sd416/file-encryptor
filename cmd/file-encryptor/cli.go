@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -29,10 +30,12 @@ type CLIArgs struct {
 	GenerateKeys bool
 
 	// Files and keys
-	Files       []string
-	Key         string
-	Password    string
-	KeyBaseName string
+	Files         []string
+	Key           string
+	Password      string
+	PasswordStdin bool
+	Force         bool
+	KeyBaseName   string
 
 	// Configuration
 	ConfigFile string
@@ -75,8 +78,8 @@ func ParseCLI() (*CLIArgs, error) {
 	flag.StringVar(&args.Key, "key", "", "Path to the key file")
 	flag.StringVar(&args.Key, "k", "", "Path to the key file (shorthand)")
 
-	flag.StringVar(&args.Password, "password", "", "Password for encryption/decryption")
-	flag.StringVar(&args.Password, "p", "", "Password for encryption/decryption (shorthand)")
+	flag.BoolVar(&args.PasswordStdin, "password-stdin", false, "Read one password line from standard input")
+	flag.BoolVar(&args.Force, "force", false, "Replace existing outputs after success")
 
 	flag.BoolVar(&args.GenerateKeys, "generate-keys", false, "Generate a new RSA key pair")
 	flag.StringVar(&args.KeyBaseName, "key-name", "key", "Base name for the generated key files")
@@ -118,7 +121,7 @@ func ParseCLI() (*CLIArgs, error) {
 		fmt.Fprintf(os.Stderr, "\nFiles and Keys:\n")
 		fmt.Fprintf(os.Stderr, "  -f, --file FILE        Files to process (can be used multiple times)\n")
 		fmt.Fprintf(os.Stderr, "  -k, --key FILE         Path to key file (public for encrypt, private for decrypt)\n")
-		fmt.Fprintf(os.Stderr, "  -p, --password PASS    Password for encryption/decryption\n")
+		fmt.Fprintf(os.Stderr, "  --password-stdin       Read password from a pipe or file (default: hidden prompt)\n  --force                Replace existing outputs only on success\n")
 		fmt.Fprintf(os.Stderr, "  --key-name NAME        Base name for generated key files (default: key)\n")
 		fmt.Fprintf(os.Stderr, "\nConfiguration:\n")
 		fmt.Fprintf(os.Stderr, "  -c, --config FILE      Path to configuration file\n")
@@ -132,7 +135,7 @@ func ParseCLI() (*CLIArgs, error) {
 		fmt.Fprintf(os.Stderr, "  -h, --help             Show this help message\n")
 		fmt.Fprintf(os.Stderr, "\nExamples:\n")
 		fmt.Fprintf(os.Stderr, "  # Encrypt files with password\n")
-		fmt.Fprintf(os.Stderr, "  %s -e -p mypassword file1.txt file2.pdf\n", os.Args[0])
+		fmt.Fprintf(os.Stderr, "  %s -e file1.txt file2.pdf\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "\n  # Encrypt with RSA public key\n")
 		fmt.Fprintf(os.Stderr, "  %s -e -k public.key -f document.docx\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "\n  # Decrypt with private key\n")
@@ -147,6 +150,13 @@ func ParseCLI() (*CLIArgs, error) {
 	}
 
 	// Parse flags
+	for _, arg := range os.Args[1:] {
+		name, _, _ := strings.Cut(arg, "=")
+		switch name {
+		case "-p", "--p", "-password", "--password":
+			return nil, fmt.Errorf("password arguments have been removed: use a hidden prompt or --password-stdin")
+		}
+	}
 	flag.Parse()
 
 	// Add remaining arguments as files (if they don't start with -)
@@ -178,7 +188,7 @@ func ValidateArgs(args *CLIArgs, config *Config) error {
 		} else {
 			fmt.Printf("File Encryptor %s (development build)\n", AppVersion)
 		}
-		fmt.Printf("Built with Go %s\n", "1.23+")
+		fmt.Printf("Built with %s\n", runtime.Version())
 		os.Exit(0)
 	}
 
@@ -195,14 +205,15 @@ func ValidateArgs(args *CLIArgs, config *Config) error {
 		return fmt.Errorf("cannot specify both --verbose and --quiet")
 	}
 
-	// Handle key generation special case
-	if args.GenerateKeys && !args.Encrypt && len(args.Files) == 0 {
-		return nil // Just generating keys
-	}
-
 	if args.GenerateKeys {
-		if args.Decrypt || args.Key != "" || args.Password != "" {
+		if args.Decrypt || args.Key != "" || args.Password != "" || args.PasswordStdin {
 			return fmt.Errorf("--generate-keys cannot be combined with decrypt, key, or password options")
+		}
+		if !args.Encrypt && len(args.Files) == 0 {
+			return nil
+		}
+		if !args.Encrypt {
+			return fmt.Errorf("specify --encrypt when generating keys with files")
 		}
 	}
 
@@ -212,22 +223,35 @@ func ValidateArgs(args *CLIArgs, config *Config) error {
 	}
 
 	// Validate files
-	if len(args.Files) == 0 && !args.GenerateKeys {
+	if len(args.Files) == 0 {
 		return fmt.Errorf("please provide at least one file using --file/-f or as arguments")
 	}
 
-	// Validate authentication method
-	if args.Key == "" && args.Password == "" && !args.GenerateKeys {
-		return fmt.Errorf("please provide either --key/-k or --password/-p")
-	}
-
-	if args.Key != "" && args.Password != "" {
-		return fmt.Errorf("please provide either --key/-k or --password/-p, not both")
+	if args.Key != "" && (args.Password != "" || args.PasswordStdin) {
+		return fmt.Errorf("please provide either --key or password input, not both")
 	}
 
 	// Validate file existence and permissions
 	if err := validateFiles(args.Files, args.Encrypt); err != nil {
 		return err
+	}
+
+	// Reject overlapping batches before any worker can replace another input.
+	if args.Force {
+		protected := append([]string{}, args.Files...)
+		if args.Key != "" {
+			protected = append(protected, args.Key)
+		}
+		for _, file := range args.Files {
+			output := outputPath(file, args.Encrypt)
+			if dest, err := os.Stat(output); err == nil {
+				for _, name := range protected {
+					if info, err := os.Stat(name); err == nil && os.SameFile(dest, info) {
+						return fmt.Errorf("output %q would replace an input or key", output)
+					}
+				}
+			}
+		}
 	}
 
 	// Validate key file if specified
@@ -262,6 +286,9 @@ func validateSingleFile(file string, isEncryption bool) error {
 
 	if info.IsDir() {
 		return fmt.Errorf("is a directory, not a file")
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("expected a regular file")
 	}
 
 	// Check file permissions

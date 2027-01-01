@@ -1,160 +1,72 @@
-# File Encryptor
+# File Encryptor 4.2
 
-File Encryptor is a powerful command-line tool written in Go that provides secure file encryption and decryption using either RSA key pairs or password-based encryption. It features a modern web UI and supports all file types, including text files, media files, and office documents.
+Encrypt files locally with a password or an RSA public key. The Go CLI streams large files, supports batches and preserves the source files.
 
-## Features
-
-### Core Encryption Features
-- Encrypt files using RSA public keys or passwords
-- Decrypt files using RSA private keys or passwords
-- Hybrid encryption: RSA for key exchange, AES for file content
-- Support for both PEM and OpenSSH format keys
-- Automatically preserve and restore the original file extensions
-- Support for all file types: text, images, videos, spreadsheets, and more
-- Concurrent processing with worker pool for faster encryption and decryption of multiple files
-- Graceful cancellation with timeout support and signal handling (Ctrl+C)
-
-### Web UI Features
-- Modern web interface with drag-and-drop file support
-- Real-time progress tracking and status updates
-- Responsive design for desktop, tablet, and mobile devices
-- Dark/light theme toggle with preference persistence
-- Batch file operations with drag & drop
-- RSA key pair generation directly in the browser
-- Secure REST API with CORS support and security headers
-- Single binary deployment with embedded web assets
+**Upgrading from 4.1?** See the [4.2 release notes](CHANGELOG.md) before updating your scripts. Older versions cannot read new files.
 
 ## Installation
 
-### Docker (Recommended)
+Download the CLI for your platform from [GitHub Releases](https://github.com/sd416/file-encryptor/releases). Verify the download against the accompanying `SHA256SUMS`. For containers, see the [Docker guide](DOCKER.md).
 
-The easiest way to use File Encryptor is with Docker:
+To build from source with Go 1.27.5 or later, run the following commands.
 
 ```bash
-# Pull the latest image
-docker pull ghcr.io/sd416/file-encryptor:latest
-
-# Encrypt a file
-docker run --rm -v $(pwd):/data ghcr.io/sd416/file-encryptor:latest -e -f myfile.txt -p "mypassword"
-
-# Decrypt a file
-docker run --rm -v $(pwd):/data ghcr.io/sd416/file-encryptor:latest -d -f myfile.txt.enc -p "mypassword"
+git clone https://github.com/sd416/file-encryptor.git
+cd file-encryptor
+make build
+./bin/file-encryptor --version
 ```
-
-📖 **See [DOCKER.md](DOCKER.md) for complete Docker usage guide**
-
-### Build from Source
-
-#### Prerequisites
-- Go 1.23 or later
-- Git
-
-#### Steps
-1. Clone this repository:
-   ```bash
-   git clone https://github.com/sd416/file-encryptor.git
-   cd file-encryptor
-   ```
-
-2. Build the CLI version:
-   ```bash
-   make build
-   ```
-
-3. Build with Web UI support:
-   ```bash
-   make build-web
-   ```
 
 ## Usage
 
-### Web UI Mode
+### Passwords
 
-Start the web server:
+The terminal prompt hides input and asks for confirmation when encrypting. Keep your password safe. You will need it to recover your files.
+
 ```bash
-# Start web UI on default port 8080
-./bin/file-encryptor-web --web
+./bin/file-encryptor -e document.pdf
+# Output is document.pdf.enc. The source is unchanged.
 
-# Start on custom port
-./bin/file-encryptor-web --web --web-port 9000
-
-# Start with HTTPS
-./bin/file-encryptor-web --web --web-tls --cert-file cert.pem --key-file key.pem
+# Restore in a separate directory to avoid replacing the original.
+mkdir recovered
+cp document.pdf.enc recovered/
+./bin/file-encryptor -d recovered/document.pdf.enc
 ```
 
-Then open your browser to `http://localhost:8080` for the web interface.
+For unattended jobs, pass one password line through standard input. Keep the secret file private and outside the data directory. The CLI rejects `-p` and `--password` to keep secrets out of shell history and process arguments.
 
-#### Web UI Features:
-- **Drag & Drop**: Simply drag files onto the interface
-- **Encrypt/Decrypt**: Choose password or key file authentication
-- **Generate Keys**: Create RSA key pairs and download them
-- **Progress Tracking**: Real-time status updates
-- **Theme Toggle**: Switch between dark and light modes
-- **Mobile Friendly**: Responsive design for all devices
-
-### Command Line Interface
-
-#### Key Generation
 ```bash
-# Generate RSA key pair
-./bin/file-encryptor --generate-keys
-
-# Generate keys with custom name
-./bin/file-encryptor --generate-keys --key-name mykey
-
-# Generate and encrypt in one step
-./bin/file-encryptor --generate-keys -e -f document.pdf
+./bin/file-encryptor -e --password-stdin report.pdf < /run/secrets/file_password
 ```
 
-#### Encryption
+### RSA keys
 
-**Using RSA public key:**
 ```bash
-./bin/file-encryptor -e --file picture.jpg --key my_ssh_key.pub
-# Output: picture.jpg.enc
+./bin/file-encryptor --generate-keys --key-name archive
+# Use the actual timestamped filenames printed by the command.
+./bin/file-encryptor -e -k archive_public_YYYYMMDDhhmmss.pub picture.jpg
+mkdir -p recovered
+cp picture.jpg.enc recovered/
+./bin/file-encryptor -d -k archive_private_YYYYMMDDhhmmss.key recovered/picture.jpg.enc
 ```
 
-**Using password:**
+Keep a protected backup of the private key. The CLI writes a PEM private key and an OpenSSH public key. You can also generate keys and encrypt in one operation with `--generate-keys -e`.
+
+### Batches and output safety
+
 ```bash
-./bin/file-encryptor -e --file document.pdf --password myStrongPassword123
-# Output: document.pdf.enc
+./bin/file-encryptor -e --timeout 10m file1.txt file2.jpg file3.pdf
+./bin/file-encryptor -d --force document.pdf.enc
+./bin/file-encryptor --help
 ```
 
-**Multiple files:**
-```bash
-./bin/file-encryptor -e --password myPassword123 --file file1.txt file2.jpg file3.pdf
-```
+Decryption removes the final `.enc` from the current filename. By default an existing output causes an error. **Use `--force` only to intentionally replace an existing output.** A failed password check, interrupted copy or failed integrity check leaves the existing output intact. A batch commits each file independently.
 
-#### Decryption
+The destination needs space for a temporary copy. The default no-overwrite mode requires filesystem hard link support. On unsupported filesystems, work in a directory on a filesystem that supports hard links. A forced process kill or power loss can leave a private temporary file behind.
 
-**Using RSA private key:**
-```bash
-./bin/file-encryptor -d --file picture.jpg.enc --key my_ssh_key
-# Output: picture.jpg (original extension restored)
-```
+### Optional web preview
 
-**Using password:**
-```bash
-./bin/file-encryptor -d --file document.pdf.enc --password myStrongPassword123
-# Output: document.pdf
-```
-
-#### Advanced Options
-
-**Set operation timeout:**
-```bash
-./bin/file-encryptor -e -f large_file.mp4 -p myPassword --timeout 10m
-```
-
-**Verbose logging:**
-```bash
-./bin/file-encryptor -e -f file.txt -p password --verbose
-```
-
-**Configuration file:**
-```bash
-./bin/file-encryptor -e -f file.txt -p password --config custom-config.yaml
-```
+`make build-web` builds the prototype. Its encryption, decryption and key generation endpoints are placeholders. Do not submit sensitive files, passwords or keys. Use the CLI for those operations.
 
 ## Development
 
@@ -183,40 +95,13 @@ file-encryptor/
 └── README.md            # This file
 ```
 
-## Security
+## File format and compatibility
 
-### Encryption Standards
-- **AES-256-GCM** for file encryption (authenticated encryption)
-- **RSA-4096** for key exchange (configurable key size)
-- **PBKDF2** with SHA-256 for password-based key derivation
-- **HMAC-SHA-256** for integrity verification
-- **Secure random** number generation for all cryptographic operations
+New files have a versioned `FENC` header and a random 256-bit file key. [Tink Streaming AEAD](https://developers.google.com/tink/streaming-aead) handles AES-256-GCM with HKDF-SHA-256 and 1 MiB ciphertext segments. The header, including the wrapped file key, is authenticated as associated data. The filename remains visible on disk.
 
-### Web Security
-- **CORS Protection** with configurable origins
-- **Security Headers** (CSP, HSTS, X-Frame-Options)
-- **File Size Limits** to prevent DoS attacks
-- **Path Traversal Protection** for static file serving
-- **HTTPS Support** with TLS 1.2+ enforcement
-
-### Best Practices
-- Always use strong, unique passwords (12+ characters)
-- Keep private keys secure and never share them
-- Use HTTPS in production environments
-- Regularly update to the latest version
-- Backup important files before encryption
-
-## Supported File Types
-
-The tool supports all file types, including:
-- **Text**: TXT, CSV, JSON, XML, YAML
-- **Images**: JPG, PNG, GIF, BMP, TIFF, SVG
-- **Videos**: MP4, AVI, MOV, MKV, WebM
-- **Audio**: MP3, WAV, FLAC, AAC
-- **Documents**: PDF, DOCX, XLSX, PPTX
-- **Archives**: ZIP, TAR, 7Z, RAR
-- **Code**: JS, Python, Go, Java, C++
-- **Any other binary or text file**
+- Passwords use PBKDF2-HMAC-SHA-256 with a random 16-byte salt and 600,000 iterations to derive the AES-256-GCM wrapping key.
+- RSA uses OAEP with SHA-256. Generated keys are 4096 bits.
+- The read-only 4.1 decoder supports the older AES-CTR format and checks its SHA-256 checksum. Old files retain their original protection until you re-encrypt them.
 
 ## Contributing
 

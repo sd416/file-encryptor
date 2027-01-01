@@ -1,5 +1,5 @@
 # Multi-stage build for optimal image size
-FROM golang:1.25-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 
 # Install git for version information
 RUN apk add --no-cache git
@@ -14,10 +14,12 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 # Copy source code
-COPY . .
+COPY cmd ./cmd
+COPY pkg ./pkg
+COPY file-encryptor.yaml .
 
 # Build arguments for version information
-ARG VERSION=dev
+ARG VERSION=4.2
 ARG GIT_COMMIT=unknown
 ARG BUILD_TIME=unknown
 

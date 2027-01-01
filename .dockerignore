@@ -1,0 +1,10 @@
+*
+!go.mod
+!go.sum
+!file-encryptor.yaml
+!cmd/
+!pkg/
+**/*.key
+**/*.pub
+**/*.pem
+**/*.enc

@@ -193,7 +193,7 @@ func ProcessFiles(
 	config *Config,
 	logger *logging.Logger,
 ) ([]string, *OperationMetrics, error) {
-	operation := map[bool]string{true: "encryption", false: "decryption"}[isEncryption]
+	operation := map[bool]string{true: "encrypt", false: "decrypt"}[isEncryption]
 
 	// Initialize metrics
 	metrics := &OperationMetrics{
@@ -268,12 +268,6 @@ func ProcessFiles(
 			metrics.FailedFiles++
 			logger.LogError(fmt.Sprintf("Failed to %s file '%s': %v", operation, result.InputFile, result.Error))
 
-			// Handle security errors specially
-			if !isEncryption && strings.Contains(result.Error.Error(), "file integrity check failed") {
-				return outputFiles, metrics, fmt.Errorf("security error while decrypting '%s': %v", result.InputFile, result.Error)
-			}
-
-			// For other errors, continue processing but report the error
 			continue
 		}
 
@@ -281,7 +275,7 @@ func ProcessFiles(
 		metrics.ProcessedBytes += result.Size
 
 		logger.LogInfo(fmt.Sprintf("Successfully %sed: %s -> %s (%.2fs)",
-			strings.TrimSuffix(operation, "ion"), result.InputFile, result.OutputFile, result.Duration.Seconds()))
+			operation, result.InputFile, result.OutputFile, result.Duration.Seconds()))
 	}
 
 	// Finalize metrics
@@ -291,6 +285,9 @@ func ProcessFiles(
 		metrics.Throughput = float64(metrics.ProcessedBytes) / (1024 * 1024) / metrics.Duration.Seconds()
 	}
 
+	if err := ctx.Err(); err != nil {
+		return outputFiles, metrics, err
+	}
 	// Check if we had any failures
 	if metrics.FailedFiles > 0 {
 		return outputFiles, metrics, fmt.Errorf("failed to process %d out of %d files", metrics.FailedFiles, metrics.TotalFiles)
@@ -350,7 +347,8 @@ func processFile(
 	default:
 	}
 
-	var outputFile string
+	outputFile := outputPath(file, isEncryption)
+	opts := fileops.Options{Force: config.Force}
 	var err error
 
 	// Get file size for metrics
@@ -362,16 +360,9 @@ func processFile(
 	logger.LogDebugf("Worker processing file: %s", file)
 
 	if isEncryption {
-		// For encryption operations
-		if hash, hashErr := crypto.CalculateFileHash(file); hashErr == nil {
-			logger.LogDebug(fmt.Sprintf("Original file hash for %s: %s", file, hash))
-		}
-		outputFile = file + ".enc"
-		err = fileops.EncryptFile(file, outputFile, cryptoProcessor.(crypto.Encryptor), logger)
+		err = opts.Encrypt(ctx, file, outputFile, cryptoProcessor.(crypto.Encryptor))
 	} else {
-		// For decryption operations
-		outputFile = strings.TrimSuffix(file, ".enc")
-		err = fileops.DecryptFile(file, outputFile, cryptoProcessor.(crypto.Decryptor), logger)
+		err = opts.Decrypt(ctx, file, outputFile, cryptoProcessor.(crypto.Decryptor))
 	}
 
 	duration := time.Since(startTime)
@@ -413,4 +404,11 @@ func ShowConfiguration(config *Config, logger *logging.Logger) {
 	fmt.Printf("Metrics: %t\n", config.EnableMetrics)
 	fmt.Printf("Adaptive Workers: %t\n", config.AdaptiveWorkerCount)
 	fmt.Println("===================================")
+}
+
+func outputPath(file string, encrypt bool) string {
+	if encrypt {
+		return file + ".enc"
+	}
+	return strings.TrimSuffix(file, ".enc")
 }
