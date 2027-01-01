@@ -79,3 +79,7 @@ site/
 # Local configuration overrides
 config.local.yaml
 config.local.yml
+
+/node_modules/
+/web/static/engine.wasm
+/web/static/wasm_exec.js

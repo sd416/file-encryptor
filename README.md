@@ -1,12 +1,12 @@
-# File Encryptor 4.2
+# File Encryptor 4.3
 
-Encrypt files locally with a password or an RSA public key. The Go CLI streams large files, supports batches and preserves the source files.
+Encrypt files locally in a browser or on the command line with a password or an RSA public key. The Go CLI streams large files, supports batches and preserves the source files.
 
 **Upgrading from 4.1?** See the [4.2 release notes](CHANGELOG.md) before updating your scripts. Older versions cannot read new files.
 
 ## Installation
 
-Download the CLI for your platform from [GitHub Releases](https://github.com/sd416/file-encryptor/releases). Verify the download against the accompanying `SHA256SUMS`. For containers, see the [Docker guide](DOCKER.md).
+Download the binary for your platform from [GitHub Releases](https://github.com/sd416/file-encryptor/releases). Verify the download against the accompanying `SHA256SUMS`. For containers, see the [Docker guide](DOCKER.md).
 
 To build from source with Go 1.27.5 or later, run the following commands.
 
@@ -64,9 +64,22 @@ Decryption removes the final `.enc` from the current filename. By default an exi
 
 The destination needs space for a temporary copy. The default no-overwrite mode requires filesystem hard link support. On unsupported filesystems, work in a directory on a filesystem that supports hard links. A forced process kill or power loss can leave a private temporary file behind.
 
-### Optional web preview
+### Browser interface
 
-`make build-web` builds the prototype. Its encryption, decryption and key generation endpoints are placeholders. Do not submit sensitive files, passwords or keys. Use the CLI for those operations.
+The 4.3 release binaries include the web interface. Run the binary with `--web` and open the displayed loopback URL. To build it yourself, use the following commands.
+
+```bash
+make build-web
+./bin/file-encryptor-web --web
+```
+
+- **Encrypt** one or more files with a password or RSA public key. Download each resulting `.enc` file.
+- **Decrypt** with the same password or matching unencrypted private key. Files from 4.1 and 4.2 are supported. The 4.2 CLI can open files produced by this interface.
+- **Generate keys** creates a 4096-bit RSA pair in your browser. Save both downloads. The PEM private key is unencrypted. Keep it private and backed up.
+
+Use a current browser with WebAssembly and Web Crypto on loopback or a trusted HTTPS origin. Only use an app served by a host you trust. The local server serves embedded assets and health information. It rejects uploads. The browser runs the CLI file format code in a worker, keeps pending results in browser-managed storage, and releases download links on reset or page exit. Files already downloaded remain on your device.
+
+The browser accepts 100 files per batch, up to 128 MiB for encryption or 130 MiB for decryption to allow for encryption overhead. Key files are limited to 1 MiB. Results appear only when every file succeeds. Cancelling discards the batch. Use the CLI for larger jobs.
 
 ## Development
 
@@ -74,7 +87,11 @@ The destination needs space for a temporary copy. The default no-overwrite mode 
 ```bash
 make build          # Build CLI version
 make build-web      # Build with web UI
-make test           # Run tests
+make test           # Run Go tests
+./run_tests.sh      # Include web build, race checks and CLI regression tests
+npm ci              # Browser test dependency only
+npx playwright install chromium
+make browser-test   # Test the embedded app and CLI together
 make lint           # Run linters
 make clean          # Clean build artifacts
 make dev-setup      # Setup development environment
@@ -83,11 +100,12 @@ make dev-setup      # Setup development environment
 ### Project Structure
 ```
 file-encryptor/
-├── cmd/file-encryptor/     # Main application
+├── cmd/file-encryptor/     # CLI and local web server
+├── cmd/browser/            # WebAssembly bindings
 ├── pkg/                    # Core packages
 │   ├── crypto/            # Encryption logic
 │   ├── logging/           # Logging utilities
-│   └── webapi/            # Web API components
+│   └── fileops/           # Shared streaming file format and disk operations
 ├── web/                   # Web UI assets
 │   ├── templates/         # HTML templates
 │   └── static/           # CSS, JS, images

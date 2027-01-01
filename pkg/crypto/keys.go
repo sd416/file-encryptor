@@ -23,7 +23,15 @@ type RSADecryptor struct {
 }
 
 func NewRSAEncryptor(keyFile string) (*RSAEncryptor, error) {
-	pubKey, err := loadPublicKey(keyFile)
+	data, err := os.ReadFile(keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("read public key: %w", err)
+	}
+	return ParseRSAEncryptor(data)
+}
+
+func ParseRSAEncryptor(data []byte) (*RSAEncryptor, error) {
+	pubKey, err := parsePublicKey(data)
 	if err != nil {
 		return nil, err
 	}
@@ -31,19 +39,22 @@ func NewRSAEncryptor(keyFile string) (*RSAEncryptor, error) {
 }
 
 func NewRSADecryptor(keyFile string) (*RSADecryptor, error) {
-	privKey, err := loadPrivateKey(keyFile)
+	data, err := os.ReadFile(keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("read private key: %w", err)
+	}
+	return ParseRSADecryptor(data)
+}
+
+func ParseRSADecryptor(data []byte) (*RSADecryptor, error) {
+	privKey, err := parsePrivateKey(data)
 	if err != nil {
 		return nil, err
 	}
 	return &RSADecryptor{privateKey: privKey}, nil
 }
 
-func loadPublicKey(filename string) (*rsa.PublicKey, error) {
-	keyData, err := os.ReadFile(filename)
-	if err != nil {
-		return nil, fmt.Errorf("error reading public key file: %v", err)
-	}
-
+func parsePublicKey(keyData []byte) (*rsa.PublicKey, error) {
 	// Try parsing as OpenSSH public key
 	pubKey, _, _, _, err := ssh.ParseAuthorizedKey(keyData)
 	if err == nil {
@@ -76,12 +87,7 @@ func loadPublicKey(filename string) (*rsa.PublicKey, error) {
 	return nil, fmt.Errorf("failed to parse public key in any supported format")
 }
 
-func loadPrivateKey(filename string) (*rsa.PrivateKey, error) {
-	keyData, err := os.ReadFile(filename)
-	if err != nil {
-		return nil, fmt.Errorf("error reading private key file: %v", err)
-	}
-
+func parsePrivateKey(keyData []byte) (*rsa.PrivateKey, error) {
 	// Parse the private key
 	parsedKey, err := ssh.ParseRawPrivateKey(keyData)
 	if err != nil {
