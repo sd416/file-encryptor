@@ -2,6 +2,8 @@
 
 The 4.3 image provides the CLI and browser interface. It runs as UID 1001 in `/data`. Mount only your working directory. On Linux, use `--user "$(id -u):$(id -g)"` if needed for write access.
 
+The runtime image contains the static executable, default configuration and CA certificates. It has no shell or package manager. Run commands directly through the image entrypoint. The numeric user and group are both 1001.
+
 ## Local browser interface
 
 ```bash
