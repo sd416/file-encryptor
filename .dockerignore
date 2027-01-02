@@ -4,7 +4,12 @@
 !file-encryptor.yaml
 !cmd/
 !pkg/
+!web/
+!Makefile
 **/*.key
 **/*.pub
 **/*.pem
 **/*.enc
+
+web/static/engine.wasm
+web/static/wasm_exec.js

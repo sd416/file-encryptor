@@ -1,228 +1,117 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>File Encryptor - Secure File Encryption</title>
-    <link rel="stylesheet" href="/static/css/app.css">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔐</text></svg>">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>File Encryptor</title>
+  <link rel="icon" href="/static/folder.svg">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script defer src="/static/js/app.js"></script>
 </head>
 <body>
-    <div class="app-container" id="app">
-        <!-- Header -->
-        <header class="app-header">
-            <div class="header-content">
-                <h1 class="app-title">
-                    <span class="icon">🔐</span>
-                    File Encryptor
-                </h1>
-                <div class="header-controls">
-                    <button id="theme-toggle" class="btn-icon" title="Toggle theme">
-                        <span class="theme-icon">🌙</span>
-                    </button>
-                    <button id="config-btn" class="btn-icon" title="Configuration">
-                        <span>⚙️</span>
-                    </button>
-                    <button id="status-btn" class="btn-icon" title="Server status">
-                        <span>📊</span>
-                    </button>
-                </div>
-            </div>
-        </header>
-
-        <!-- Main Content -->
-        <main class="main-content">
-            <!-- File Drop Zone -->
-            <section class="drop-zone" id="dropZone">
-                <div class="drop-content">
-                    <div class="drop-icon">📁</div>
-                    <h3>Drop files here or click to select</h3>
-                    <p>Supports multiple files, drag & drop</p>
-                    <input type="file" id="fileInput" multiple hidden>
-                    <button class="btn-primary" id="selectFilesBtn">Select Files</button>
-                </div>
-                <div class="drop-overlay" id="dropOverlay">
-                    <div class="drop-message">
-                        <div class="drop-icon-large">📁</div>
-                        <h3>Drop files to encrypt/decrypt</h3>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Selected Files Display -->
-            <section class="files-section" id="filesSection" style="display: none;">
-                <h3>Selected Files</h3>
-                <div class="file-list" id="fileList"></div>
-                <button class="btn-secondary" id="clearFilesBtn">Clear All</button>
-            </section>
-
-            <!-- Operation Panel -->
-            <section class="operation-panel" id="operationPanel" style="display: none;">
-                <div class="operation-tabs">
-                    <button class="tab-btn active" data-tab="encrypt" id="encryptTab">
-                        <span class="tab-icon">🔒</span>
-                        Encrypt
-                    </button>
-                    <button class="tab-btn" data-tab="decrypt" id="decryptTab">
-                        <span class="tab-icon">🔓</span>
-                        Decrypt
-                    </button>
-                    <button class="tab-btn" data-tab="keys" id="keysTab">
-                        <span class="tab-icon">🔑</span>
-                        Generate Keys
-                    </button>
-                </div>
-
-                <!-- Encrypt Tab -->
-                <div class="tab-content active" id="encrypt-content">
-                    <div class="form-group">
-                        <label for="encrypt-method">Authentication Method:</label>
-                        <select id="encrypt-method" class="form-select">
-                            <option value="password">Password</option>
-                            <option value="key">Public Key</option>
-                        </select>
-                    </div>
-                    
-                    <div class="form-group" id="encrypt-password-group">
-                        <label for="encrypt-password">Password:</label>
-                        <input type="password" id="encrypt-password" class="form-input" placeholder="Enter password">
-                        <button type="button" class="btn-toggle-password" id="toggle-encrypt-password">👁️</button>
-                    </div>
-                    
-                    <div class="form-group hidden" id="encrypt-key-group">
-                        <label for="encrypt-key-file">Public Key File:</label>
-                        <input type="file" id="encrypt-key-file" class="form-input" accept=".key,.pem,.pub">
-                    </div>
-                    
-                    <button class="btn-primary btn-large" id="startEncryptBtn">
-                        <span class="btn-icon">🔒</span>
-                        Start Encryption
-                    </button>
-                </div>
-
-                <!-- Decrypt Tab -->
-                <div class="tab-content" id="decrypt-content">
-                    <div class="form-group">
-                        <label for="decrypt-method">Authentication Method:</label>
-                        <select id="decrypt-method" class="form-select">
-                            <option value="password">Password</option>
-                            <option value="key">Private Key</option>
-                        </select>
-                    </div>
-                    
-                    <div class="form-group" id="decrypt-password-group">
-                        <label for="decrypt-password">Password:</label>
-                        <input type="password" id="decrypt-password" class="form-input" placeholder="Enter password">
-                        <button type="button" class="btn-toggle-password" id="toggle-decrypt-password">👁️</button>
-                    </div>
-                    
-                    <div class="form-group hidden" id="decrypt-key-group">
-                        <label for="decrypt-key-file">Private Key File:</label>
-                        <input type="file" id="decrypt-key-file" class="form-input" accept=".key,.pem">
-                    </div>
-                    
-                    <button class="btn-primary btn-large" id="startDecryptBtn">
-                        <span class="btn-icon">🔓</span>
-                        Start Decryption
-                    </button>
-                </div>
-
-                <!-- Keys Tab -->
-                <div class="tab-content" id="keys-content">
-                    <div class="form-group">
-                        <label for="key-name">Key Name:</label>
-                        <input type="text" id="key-name" class="form-input" placeholder="my-key" value="key">
-                    </div>
-                    
-                    <div class="form-group">
-                        <label for="key-size">Key Size:</label>
-                        <select id="key-size" class="form-select">
-                            <option value="2048">2048 bits</option>
-                            <option value="4096" selected>4096 bits</option>
-                            <option value="8192">8192 bits</option>
-                        </select>
-                    </div>
-                    
-                    <button class="btn-primary btn-large" id="generateKeysBtn">
-                        <span class="btn-icon">🔑</span>
-                        Generate RSA Keys
-                    </button>
-                </div>
-            </section>
-
-            <!-- Progress Section -->
-            <section class="progress-section hidden" id="progressSection">
-                <div class="progress-header">
-                    <h3 id="operationTitle">Processing Files...</h3>
-                    <div class="progress-stats">
-                        <span id="progressPercent">0%</span>
-                        <span id="progressFiles">0/0 files</span>
-                    </div>
-                </div>
-                <div class="progress-bar">
-                    <div class="progress-fill" id="progressFill"></div>
-                </div>
-                <div class="current-file" id="currentFile"></div>
-                <button class="btn-secondary" id="cancelOperationBtn">Cancel</button>
-            </section>
-
-            <!-- Results Section -->
-            <section class="results-section hidden" id="resultsSection">
-                <div class="results-header">
-                    <h3 id="resultsTitle">Operation Complete</h3>
-                    <div class="results-summary" id="resultsSummary"></div>
-                </div>
-                <div class="file-results" id="fileResults"></div>
-                <div class="results-actions">
-                    <button class="btn-primary" id="downloadAllBtn">Download All</button>
-                    <button class="btn-secondary" id="newOperationBtn">New Operation</button>
-                </div>
-            </section>
-        </main>
-
-        <!-- Status Bar -->
-        <footer class="status-bar">
-            <div class="status-item">
-                <span class="status-label">Status:</span>
-                <span class="status-value" id="connectionStatus">Connected</span>
-            </div>
-            <div class="status-item">
-                <span class="status-label">Server:</span>
-                <span class="status-value" id="serverVersion">v4.2</span>
-            </div>
-        </footer>
-
-        <!-- Modals -->
-        <div class="modal-overlay hidden" id="modalOverlay">
-            <div class="modal" id="configModal">
-                <div class="modal-header">
-                    <h3>Configuration</h3>
-                    <button class="btn-close" id="closeConfigModal">×</button>
-                </div>
-                <div class="modal-content">
-                    <div class="config-grid" id="configGrid">
-                        <!-- Configuration items will be populated by JavaScript -->
-                    </div>
-                </div>
-            </div>
-
-            <div class="modal" id="statusModal">
-                <div class="modal-header">
-                    <h3>Server Status</h3>
-                    <button class="btn-close" id="closeStatusModal">×</button>
-                </div>
-                <div class="modal-content">
-                    <div class="status-grid" id="statusGrid">
-                        <!-- Status items will be populated by JavaScript -->
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Toast Notifications -->
-        <div class="toast-container" id="toastContainer"></div>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14v3"/></symbol>
+  <symbol id="unlock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0M12 14v3"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3.5 5v6q0 7 8.5 11 8.5-4 8.5-11V5Z"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="key" viewBox="0 0 24 24"><path d="M10 11a6 6 0 1 1 3 3l-2 2H8v3H5v2H2v-3Z"/><circle cx="17" cy="7" r="1"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="hide" viewBox="0 0 24 24"><path d="M3 3l18 18M7 7q-3 2-5 5 6 9 14 6M11 5q6-1 11 7l-2 3"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 5 2.2Q12 12 12 14m0 3h.01"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="file" viewBox="0 0 24 24"><path d="M14 2H5v20h14V7Zm0 0v6h5M9 12h6m-6 4h4"/></symbol>
+  <symbol id="pass" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M7 12h.1m4.9 0h.1m4.9 0h.1" stroke-width="3"/></symbol>
+</svg>
+<header><div class="bar">
+  <div class="brand"><span class="mark"><svg><use href="#lock"/></svg></span>File Encryptor <small>v4.3</small></div>
+  <button id="guide" aria-label="How it works"><svg><use href="#help"/></svg><span>How it works</span></button>
+  <button id="theme" aria-label="Use dark theme"><svg><use href="#moon"/></svg></button>
+</div></header>
+<main>
+  <nav aria-label="Operation">
+    <button data-mode="encrypt" aria-pressed="true"><svg><use href="#lock"/></svg>Encrypt</button>
+    <button data-mode="decrypt" aria-pressed="false"><svg><use href="#unlock"/></svg>Decrypt</button>
+    <button data-mode="keys" aria-pressed="false"><svg><use href="#key"/></svg>Generate keys</button>
+  </nav>
+  <section id="card">
+    <div class="heading">
+      <h1>Encrypt files</h1>
+      <span class="badge"><svg><use href="#shield"/></svg>Local only</span>
     </div>
-
-    <script src="/static/js/app.js"></script>
+    <div id="editor">
+      <div class="columns">
+        <div id="files">
+          <input hidden id="picker" type="file" multiple>
+          <div id="drop">
+            <img src="/static/folder.svg" alt="">
+            <strong>Drop files here</strong>
+            <p id="limit">Any file type · Up to 128 MiB per batch</p>
+            <button id="browse" class="secondary"><svg><use href="#plus"/></svg>Choose files</button>
+          </div>
+          <div id="selection" hidden>
+            <div class="line"><b id="count"></b><button id="clear" class="link">Clear all</button></div>
+            <ul id="queue"></ul>
+            <button id="add" class="secondary"><svg><use href="#plus"/></svg>Add files</button>
+          </div>
+        </div>
+        <div id="keyinfo" hidden>
+          <svg><use href="#key"/></svg>
+          <h2>RSA key pair</h2>
+          <p>Share the public key to let others encrypt files for you. Keep the private key safe. You’ll need it to decrypt them.</p>
+        </div>
+        <div class="controls">
+          <div id="credentials">
+            <b>Protection method</b>
+            <div class="switch" role="group" aria-label="Protection method">
+              <button data-method="password" aria-pressed="true"><svg><use href="#pass"/></svg>Password</button>
+              <button data-method="rsa" aria-pressed="false"><svg><use href="#key"/></svg>RSA key</button>
+            </div>
+            <div id="passwords">
+              <label for="password">Password</label>
+              <div class="field"><input id="password" type="password" autocomplete="off" placeholder="At least 8 characters"><button class="reveal" aria-label="Show password"><svg><use href="#eye"/></svg></button></div>
+              <div id="confirm">
+                <label for="repeat">Confirm password</label>
+                <div class="field"><input id="repeat" type="password" autocomplete="off" placeholder="Re-enter your password"><button class="reveal" aria-label="Show confirmation"><svg><use href="#eye"/></svg></button></div>
+              </div>
+            </div>
+            <div id="rsa" hidden>
+              <label id="keyLabel" for="keypicker">Public key</label>
+              <input type="file" id="keypicker">
+              <p id="keyHint"></p>
+            </div>
+          </div>
+          <div id="keySettings" hidden>
+            <label for="keyname">Key pair name</label>
+            <div class="field"><input type="text" id="keyname" value="archive" maxlength="60" spellcheck="false"></div>
+            <p>RSA-4096 · PEM format</p>
+            <p>Download both keys before leaving. The private key is saved without a password.</p>
+          </div>
+          <button id="start" class="primary"><svg><use href="#lock"/></svg><span>Encrypt files</span></button>
+        </div>
+      </div>
+    </div>
+    <div id="working" hidden>
+      <strong id="phase" role="status"></strong>
+      <progress max="100" aria-label="Processing progress"></progress>
+      <button id="cancel" class="secondary">Cancel</button>
+    </div>
+    <div id="finished" hidden>
+      <p id="outcome" role="status"></p>
+      <ul id="downloads"></ul>
+      <button id="reset" class="secondary">Start over</button>
+    </div>
+    <div id="message" role="alert" hidden></div>
+  </section>
+  <footer><svg><use href="#shield"/></svg><span>Files and keys stay in your browser. Nothing is uploaded.</span></footer>
+</main>
+<dialog aria-labelledby="guideTitle">
+  <div class="line"><h2 id="guideTitle">How it works</h2><button id="dismiss" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+  <h3>Encrypt</h3><p>Select files, then enter a password or choose an RSA public key. Download each encrypted copy and keep the originals until you’ve tested recovery.</p>
+  <h3>Decrypt</h3><p>Choose your .enc files and use the same password or the matching private key. This app also reads File Encryptor 4.1 and 4.2 files.</p>
+  <h3>Keep a backup</h3><p>There is no password or key recovery. Closing this tab clears pending downloads. For batches over 128 MiB, use the CLI.</p>
+</dialog>
 </body>
 </html>

@@ -1,9 +1,9 @@
-.PHONY: build test lint clean install coverage docker help
+.PHONY: build test lint clean install coverage docker help web-assets build-web build-all browser-test release
 
 # Build variables
 BINARY_NAME=file-encryptor
 BUILD_DIR=bin
-VERSION?=4.2
+VERSION?=4.3
 GIT_COMMIT?=$(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 BUILD_TIME?=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
 LDFLAGS=-ldflags "-X main.Version=$(VERSION) -X main.GitCommit=$(GIT_COMMIT) -X main.BuildTime=$(BUILD_TIME)"
@@ -19,7 +19,14 @@ build:
 	@echo "Built $(BUILD_DIR)/$(BINARY_NAME)"
 
 # Build with web UI
-build-web:
+web-assets:
+	GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o web/static/engine.wasm ./cmd/browser
+	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" web/static/wasm_exec.js
+
+browser-test: build-web build
+	npm test
+
+build-web: web-assets
 	@echo "Building $(BINARY_NAME) with web UI..."
 	@mkdir -p $(BUILD_DIR)
 	go build -tags web $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-web ./cmd/file-encryptor
@@ -60,7 +67,7 @@ security:
 # Clean build artifacts
 clean:
 	@echo "Cleaning..."
-	rm -f bin/file-encryptor bin/file-encryptor-web bin/file-encryptor-linux-amd64 \
+	rm -f web/static/engine.wasm web/static/wasm_exec.js bin/file-encryptor bin/file-encryptor-web bin/file-encryptor-linux-amd64 \
         bin/file-encryptor-darwin-amd64 bin/file-encryptor-darwin-arm64 bin/file-encryptor-linux-arm64 \
         bin/file-encryptor-windows-amd64.exe coverage.out coverage.html
 
@@ -94,21 +101,21 @@ dev-setup:
 	fi
 
 # Release build (optimized)
-release:
+release: web-assets
 	@echo "Building release version..."
 	@mkdir -p $(BUILD_DIR)
-	CGO_ENABLED=0 go build -a -installsuffix cgo $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/file-encryptor
+	CGO_ENABLED=0 go build -tags web -trimpath $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/file-encryptor
 	@echo "Release build complete: $(BUILD_DIR)/$(BINARY_NAME)"
 
 # Cross-platform builds
-build-all:
+build-all: web-assets
 	@echo "Building for multiple platforms..."
 	@mkdir -p $(BUILD_DIR)
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-linux-amd64 ./cmd/file-encryptor
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-linux-arm64 ./cmd/file-encryptor
-	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-amd64 ./cmd/file-encryptor
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-arm64 ./cmd/file-encryptor
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-windows-amd64.exe ./cmd/file-encryptor
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags web $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-linux-amd64 ./cmd/file-encryptor
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags web $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-linux-arm64 ./cmd/file-encryptor
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags web $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-amd64 ./cmd/file-encryptor
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags web $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-arm64 ./cmd/file-encryptor
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags web $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)-windows-amd64.exe ./cmd/file-encryptor
 	@echo "Cross-platform builds complete!"
 
 # Show help
@@ -116,6 +123,7 @@ help:
 	@echo "Available targets:"
 	@echo "  build       - Build the application"
 	@echo "  build-web   - Build the application with web UI"
+	@echo "  browser-test - Test the browser and CLI with Playwright"
 	@echo "  test        - Run tests"
 	@echo "  coverage    - Run tests with coverage report"
 	@echo "  lint        - Run code linters"

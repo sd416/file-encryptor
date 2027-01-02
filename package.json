@@ -1,0 +1,6 @@
+{
+  "name": "file-encryptor-browser-tests",
+  "private": true,
+  "scripts": { "test": "node --test tests/browser.test.mjs" },
+  "devDependencies": { "playwright": "1.66.1" }
+}

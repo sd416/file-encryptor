@@ -17,7 +17,7 @@ var (
 	BuildTime = "unknown"
 )
 
-const AppVersion = "4.2"
+const AppVersion = "4.3"
 
 func main() {
 	// Parse CLI arguments

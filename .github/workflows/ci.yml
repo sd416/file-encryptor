@@ -21,5 +21,11 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go mod download && go mod verify
-      - run: go vet ./... && go vet -tags web ./...
       - run: ./run_tests.sh
+      - run: go vet ./... && go vet -tags web ./... && GOOS=js GOARCH=wasm go vet ./cmd/browser
+      - name: Check browser and CLI interoperability
+        if: runner.os == 'Linux'
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps --only-shell chromium
+          make browser-test

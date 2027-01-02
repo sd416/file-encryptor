@@ -1,11 +1,19 @@
 # File Encryptor in Docker
 
-The 4.2 image provides the CLI. It runs as UID 1001 in `/data`. Mount only your working directory. On Linux, use `--user "$(id -u):$(id -g)"` if needed for write access.
+The 4.3 image provides the CLI and browser interface. It runs as UID 1001 in `/data`. Mount only your working directory. On Linux, use `--user "$(id -u):$(id -g)"` if needed for write access.
+
+## Local browser interface
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/sd416/file-encryptor:4.3 --web --web-host 0.0.0.0
+```
+
+Open http://127.0.0.1:8080. The browser processes files on your device. No volume mount is needed for the web interface.
 
 ## Interactive use
 
 ```bash
-image=ghcr.io/sd416/file-encryptor:4.2
+image=ghcr.io/sd416/file-encryptor:4.3
 docker pull "$image"
 docker run --rm -it -v "$PWD:/data" "$image" -e report.pdf
 mkdir recovered
@@ -35,6 +43,6 @@ Replace the timestamped name with the actual public key filename. Protect the pr
 ## Local build
 
 ```bash
-docker build -t file-encryptor:4.2 .
-docker run --rm file-encryptor:4.2 --version
+docker build -t file-encryptor:4.3 .
+docker run --rm file-encryptor:4.3 --version
 ```

@@ -38,78 +38,90 @@ func DecryptFile(input, output string, dec crypto.Decryptor, logger *logging.Log
 
 func (o Options) Encrypt(ctx context.Context, input, output string, enc crypto.Encryptor) error {
 	return o.transform(ctx, input, output, func(in io.Reader, out io.Writer) error {
-		key := make([]byte, 32)
-		rand.Read(key)
-		defer clear(key)
-		wrapped, err := enc.EncryptKey(key)
-		if err != nil {
-			return fmt.Errorf("wrap file key: %w", err)
-		}
-		if len(wrapped) == 0 || len(wrapped) > maxWrappedKey {
-			return errors.New("invalid wrapped key size")
-		}
-		header := fileHeader(wrapped)
-		if _, err := out.Write(header); err != nil {
-			return err
-		}
-		stream, err := subtle.NewAESGCMHKDF(key, "SHA256", 32, segmentSize, 0)
-		if err != nil {
-			return err
-		}
-		w, err := stream.NewEncryptingWriter(out, header)
-		if err != nil {
-			return err
-		}
-		if _, err := io.Copy(w, in); err != nil {
-			return err
-		}
-		return w.Close()
+		return EncryptStream(in, out, enc)
 	})
+}
+
+// EncryptStream uses the same file format on disk and in the browser.
+// Callers must discard all output if the stream returns an error.
+func EncryptStream(in io.Reader, out io.Writer, enc crypto.Encryptor) error {
+	key := make([]byte, 32)
+	rand.Read(key)
+	defer clear(key)
+	wrapped, err := enc.EncryptKey(key)
+	if err != nil {
+		return fmt.Errorf("wrap file key: %w", err)
+	}
+	if len(wrapped) == 0 || len(wrapped) > maxWrappedKey {
+		return errors.New("invalid wrapped key size")
+	}
+	header := fileHeader(wrapped)
+	if _, err := out.Write(header); err != nil {
+		return err
+	}
+	stream, err := subtle.NewAESGCMHKDF(key, "SHA256", 32, segmentSize, 0)
+	if err != nil {
+		return err
+	}
+	w, err := stream.NewEncryptingWriter(out, header)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(w, in); err != nil {
+		return err
+	}
+	return w.Close()
 }
 
 func (o Options) Decrypt(ctx context.Context, input, output string, dec crypto.Decryptor) error {
 	return o.transform(ctx, input, output, func(in io.Reader, out io.Writer) error {
-		var prefix [4]byte
-		if _, err := io.ReadFull(in, prefix[:]); err != nil {
-			return err
-		}
-		if binary.BigEndian.Uint32(prefix[:]) == legacyHashSize {
-			return decryptLegacy(in, out, dec)
-		}
-		if string(prefix[:]) != magic[:4] {
-			return errors.New("unrecognized file format")
-		}
-		var version [1]byte
-		if _, err := io.ReadFull(in, version[:]); err != nil {
-			return err
-		}
-		if version[0] != magic[4] {
-			return errors.New("unsupported file format version")
-		}
-		wrapped, err := readField(in, maxWrappedKey)
-		if err != nil {
-			return err
-		}
-		header := fileHeader(wrapped)
-		key, err := dec.DecryptKey(wrapped)
-		if err != nil {
-			return fmt.Errorf("unwrap file key: %w", err)
-		}
-		defer clear(key)
-		if len(key) != 32 {
-			return errors.New("invalid file key size")
-		}
-		stream, err := subtle.NewAESGCMHKDF(key, "SHA256", 32, segmentSize, 0)
-		if err != nil {
-			return err
-		}
-		reader, err := stream.NewDecryptingReader(in, header)
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(out, reader)
-		return err
+		return DecryptStream(in, out, dec)
 	})
+}
+
+// DecryptStream uses the same file format on disk and in the browser.
+// Callers must discard all output if the stream returns an error.
+func DecryptStream(in io.Reader, out io.Writer, dec crypto.Decryptor) error {
+	var prefix [4]byte
+	if _, err := io.ReadFull(in, prefix[:]); err != nil {
+		return err
+	}
+	if binary.BigEndian.Uint32(prefix[:]) == legacyHashSize {
+		return decryptLegacy(in, out, dec)
+	}
+	if string(prefix[:]) != magic[:4] {
+		return errors.New("unrecognized file format")
+	}
+	var version [1]byte
+	if _, err := io.ReadFull(in, version[:]); err != nil {
+		return err
+	}
+	if version[0] != magic[4] {
+		return errors.New("unsupported file format version")
+	}
+	wrapped, err := readField(in, maxWrappedKey)
+	if err != nil {
+		return err
+	}
+	header := fileHeader(wrapped)
+	key, err := dec.DecryptKey(wrapped)
+	if err != nil {
+		return fmt.Errorf("unwrap file key: %w", err)
+	}
+	defer clear(key)
+	if len(key) != 32 {
+		return errors.New("invalid file key size")
+	}
+	stream, err := subtle.NewAESGCMHKDF(key, "SHA256", 32, segmentSize, 0)
+	if err != nil {
+		return err
+	}
+	reader, err := stream.NewDecryptingReader(in, header)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, reader)
+	return err
 }
 
 func fileHeader(wrapped []byte) []byte {

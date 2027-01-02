@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 go test -race -cover ./...
+make web-assets
 go test -race -tags web ./cmd/file-encryptor
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

@@ -18,7 +18,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
-      - name: Build CLI binaries and checksums
+      - name: Build web-enabled binaries and checksums
         run: |
           make build-all VERSION="$GITHUB_REF_NAME"
           cd bin

@@ -1,8 +1,8 @@
 # Multi-stage build for optimal image size
 FROM golang:1.27.5-alpine AS builder
 
-# Install git for version information
-RUN apk add --no-cache git
+# Build the bundled browser engine with the same Go toolchain
+RUN apk add --no-cache make
 
 # Set working directory
 WORKDIR /app
@@ -15,16 +15,19 @@ RUN go mod download
 
 # Copy source code
 COPY cmd ./cmd
+COPY web ./web
+COPY Makefile .
 COPY pkg ./pkg
 COPY file-encryptor.yaml .
 
 # Build arguments for version information
-ARG VERSION=4.2
+ARG VERSION=4.3
 ARG GIT_COMMIT=unknown
 ARG BUILD_TIME=unknown
 
 # Build the application with version information
-RUN CGO_ENABLED=0 GOOS=linux go build \
+RUN make web-assets
+RUN CGO_ENABLED=0 GOOS=linux go build -tags web \
     -ldflags "-X main.Version=${VERSION} -X main.GitCommit=${GIT_COMMIT} -X main.BuildTime=${BUILD_TIME}" \
     -a -installsuffix cgo \
     -o file-encryptor \
